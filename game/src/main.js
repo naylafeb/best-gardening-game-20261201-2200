@@ -15,6 +15,7 @@ import { ACTION_CONFIRM, ACTION_END_DAY, ACTION_MUTE, ACTION_PAUSE, ACTION_SELL,
 import { createAudio } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, sidebarHitAreas } from './render.js';
 import { stageShot } from './shots.js';
+import { attachMarketKeys, drawMarket, marketClick } from './market.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
@@ -31,6 +32,7 @@ const world = createWorld(createRandom(seed));
 const renderer = createRenderer(canvas);
 const input = createInput(canvas, renderer.toLogical);
 const audio = createAudio();
+attachMarketKeys(() => world.state.market);
 
 function readBest() {
   try {
@@ -120,6 +122,13 @@ function runGame() {
       return;
     }
     if (screen !== SCREEN_PLAY) return;
+    if (world.state.market) {
+      const marketResult = marketClick(world.state.market, world.state, point);
+      if (marketResult === 'buy') { playSound(EVENT_BUY); return; }
+      if (marketResult === 'sell') { playSound(EVENT_SELL); return; }
+      if (marketResult === 'denied') { playSound(EVENT_DENIED); return; }
+      if (marketResult) return;
+    }
     const hits = sidebarHitAreas();
     for (let i = 0; i < hits.buy.length; i += 1) {
       const b = hits.buy[i];
@@ -203,6 +212,9 @@ function runGame() {
     const mouse = input.mouse();
     const hover = screen === SCREEN_PLAY ? plotAt(mouse.x, mouse.y) : -1;
     renderer.draw(world.state, screen, best, muted, hover);
+    if ((screen === SCREEN_PLAY || screen === SCREEN_PAUSED) && world.state.market) {
+      drawMarket(canvas.getContext('2d'), world.state.market, world.state);
+    }
   }
 
   // Leaving the tab pauses a running game rather than letting a day run out unseen.
