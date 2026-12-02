@@ -11,7 +11,8 @@ const START_DAYS = 9;
 const PLAY_DAYS = 14;
 const PLOT_COUNT = 24;
 
-/** One day of the autopilot: plant a few beds, keep the soil wet, harvest, sell. When
+/** One day of the autopilot: plant a few beds, keep the soil wet, harvest, sell. With six
+ *  crops the garden is denser, so the autopilot plants up to eight beds a day. When
  *  `keepHarvest` is false the day's ripe crops stay standing and the basket stays full,
  *  so the frame shows ready beds and a harvest to sell. */
 function autopilotDay(world, keepHarvest = true) {
@@ -19,7 +20,7 @@ function autopilotDay(world, keepHarvest = true) {
   const season = seasonOf(s.dayIndex);
   const inSeason = CROPS.map((c, i) => i).filter((i) => CROPS[i].season === season);
   let planted = 0;
-  for (let i = 0; i < PLOT_COUNT && planted < 6; i += 1) {
+  for (let i = 0; i < PLOT_COUNT && planted < 8; i += 1) {
     const plot = s.plots[i];
     if (plot.crop !== -1 || plot.weed) continue;
     const choice = inSeason.length > 0 ? inSeason[(s.dayIndex + planted) % inSeason.length] : 0;
