@@ -1,8 +1,11 @@
 // Goldenroot Garden: the garden itself. One fixed step (1/60 s) moves the gardener, drains
-// water, grows watered crops and ticks the day; days turn the season calendar and may sow weeds.
+// water, grows watered crops and ticks the day; days turn the season calendar, roll the
+// weather and may sow weeds. The weather shapes the whole day: rain tops the plots up,
+// sun dries the soil out fast, and a storm may sow an extra weed at dawn.
 import {
   CROPS, DAY_SECONDS, DAYS_PER_SEASON, GARDEN, PLAYER, SEASONS, START_COINS,
-  START_SEEDS, TOTAL_DAYS, WATER_DRAIN_SECONDS, WEED_CHANCE_PER_DAY,
+  START_SEEDS, STORM_WEED_CHANCE, TOTAL_DAYS, WATER_DRAIN_SECONDS,
+  WEATHER, WEATHER_WEIGHTS, WEED_CHANCE_PER_DAY,
 } from './config.js';
 
 export const EVENT_PLANT = 1;
@@ -21,6 +24,16 @@ export function seasonOf(dayIndex) {
   return Math.min(SEASONS.length - 1, Math.floor(dayIndex / DAYS_PER_SEASON));
 }
 
+/** Roll one weather index from the weights, using the seeded random. */
+export function rollWeather(random) {
+  let roll = random();
+  for (let i = 0; i < WEATHER_WEIGHTS.length; i += 1) {
+    roll -= WEATHER_WEIGHTS[i];
+    if (roll <= 0) return i;
+  }
+  return 0;
+}
+
 export function plotRect(index) {
   const col = index % GARDEN.cols;
   const row = Math.floor(index / GARDEN.cols);
@@ -36,13 +49,17 @@ export function plotAt(x, y) {
   return row * GARDEN.cols + col;
 }
 
+function freshDaySummary() {
+  return { planted: 0, watered: 0, harvested: 0, earned: 0 };
+}
+
 export function createWorld(random) {
   const state = {
     dayIndex: 0,
     dayTime: 0,
     coins: START_COINS,
     seeds: [...START_SEEDS],
-    harvest: [0, 0, 0, 0],
+    harvest: CROPS.map(() => 0),
     earned: 0,
     harvestedTotal: 0,
     selected: 0,
@@ -51,6 +68,9 @@ export function createWorld(random) {
     bees: [],
     time: 0,
     over: false,
+    weather: 0, // index into WEATHER; day 0 always starts sunny
+    daySummary: freshDaySummary(),
+    lastDay: null, // the finished day's summary, shown until the next dawn
   };
 
   function reset() {
@@ -58,7 +78,7 @@ export function createWorld(random) {
     state.dayTime = 0;
     state.coins = START_COINS;
     state.seeds = [...START_SEEDS];
-    state.harvest = [0, 0, 0, 0];
+    state.harvest = CROPS.map(() => 0);
     state.earned = 0;
     state.harvestedTotal = 0;
     state.selected = 0;
@@ -74,6 +94,9 @@ export function createWorld(random) {
     }
     state.time = 0;
     state.over = false;
+    state.weather = 0;
+    state.daySummary = freshDaySummary();
+    state.lastDay = null;
   }
 
   function growthRate(plot) {
@@ -81,16 +104,36 @@ export function createWorld(random) {
     const season = seasonOf(state.dayIndex);
     if (season === 3) return 0; // winter: nothing grows
     const factor = CROPS[plot.crop].season === season ? 1 : 0.5;
-    return factor / (CROPS[plot.crop].days * DAY_SECONDS);
+    const stormFactor = WEATHER[state.weather].id === 'storm' ? 0.7 : 1;
+    return (factor * stormFactor) / (CROPS[plot.crop].days * DAY_SECONDS);
+  }
+
+  /** Roll the new day's weather and let it touch the soil before the day starts. */
+  function applyWeather() {
+    state.weather = rollWeather(random);
+    const w = WEATHER[state.weather];
+    if (w.rain > 0) {
+      for (const plot of state.plots) plot.water = Math.min(1, plot.water + w.rain);
+    }
+    if (w.id === 'storm' && random() < STORM_WEED_CHANCE) {
+      const empties = [];
+      for (let i = 0; i < PLOT_COUNT; i += 1) {
+        if (state.plots[i].crop === -1 && !state.plots[i].weed) empties.push(i);
+      }
+      if (empties.length > 0) state.plots[empties[Math.floor(random() * empties.length)]].weed = true;
+    }
   }
 
   function advanceDay() {
     state.dayIndex += 1;
     state.dayTime = 0;
+    state.lastDay = { ...state.daySummary };
+    state.daySummary = freshDaySummary();
     if (state.dayIndex >= TOTAL_DAYS) {
       state.over = true;
       return EVENT_OVER;
     }
+    applyWeather();
     // Dawn: weeds sprout on empty plots and creep to neighbours.
     let weeds = 0;
     for (const plot of state.plots) if (plot.weed) weeds += 1;
@@ -112,16 +155,20 @@ export function createWorld(random) {
       return EVENT_WEED;
     }
     if (plot.crop === -1) {
-      if (state.seeds[state.selected] <= 0) return EVENT_DENIED;
+      // A selected seed must name a real crop; an out-of-range pick (no crop
+      // favours the current season, say) is denied instead of planting a ghost.
+      if (state.selected < 0 || state.selected >= CROPS.length || state.seeds[state.selected] <= 0) return EVENT_DENIED;
       state.seeds[state.selected] -= 1;
       plot.crop = state.selected;
       plot.progress = 0;
       plot.water = 0.5; // freshly planted soil starts damp
+      state.daySummary.planted += 1;
       return EVENT_PLANT;
     }
     if (plot.progress >= 1) {
       state.harvest[plot.crop] += 1;
       state.harvestedTotal += 1;
+      state.daySummary.harvested += 1;
       plot.crop = -1;
       plot.progress = 0;
       plot.water = 0;
@@ -129,6 +176,7 @@ export function createWorld(random) {
     }
     plot.water = 1;
     state.player.wateringUntil = state.time + 0.6;
+    state.daySummary.watered += 1;
     return EVENT_WATER;
   }
 
@@ -163,9 +211,10 @@ export function createWorld(random) {
       const target = nearestPlot();
       if (target >= 0) events |= actOnPlot(target);
     }
-    // Water drains; watered crops grow.
+    // Water drains at the weather's pace; watered crops grow.
+    const drain = WEATHER[state.weather].drain;
     for (const plot of state.plots) {
-      if (plot.water > 0) plot.water = Math.max(0, plot.water - dt / WATER_DRAIN_SECONDS);
+      if (plot.water > 0) plot.water = Math.max(0, plot.water - (dt * drain) / WATER_DRAIN_SECONDS);
       if (plot.crop >= 0 && plot.progress < 1) {
         plot.progress = Math.min(1, plot.progress + growthRate(plot) * dt);
       }
@@ -206,7 +255,8 @@ export function createWorld(random) {
     if (total <= 0) return EVENT_DENIED;
     state.coins += total;
     state.earned += total;
-    state.harvest = [0, 0, 0, 0];
+    state.daySummary.earned += total;
+    state.harvest = CROPS.map(() => 0);
     return EVENT_SELL;
   }
 
@@ -229,5 +279,6 @@ export function createWorld(random) {
     seasonOf,
     plotRect,
     plotAt,
+    rollWeather,
   };
 }
