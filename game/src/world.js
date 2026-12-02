@@ -7,6 +7,7 @@ import {
   START_SEEDS, STORM_WEED_CHANCE, TOTAL_DAYS, WATER_DRAIN_SECONDS,
   WEATHER, WEATHER_WEIGHTS, WEED_CHANCE_PER_DAY,
 } from './config.js';
+import { createMarket, rollMarketDay } from './market.js';
 
 export const EVENT_PLANT = 1;
 export const EVENT_WATER = 2;
@@ -71,6 +72,7 @@ export function createWorld(random) {
     weather: 0, // index into WEATHER; day 0 always starts sunny
     daySummary: freshDaySummary(),
     lastDay: null, // the finished day's summary, shown until the next dawn
+    market: null, // market prices, history and panel state (market.js)
   };
 
   function reset() {
@@ -97,6 +99,7 @@ export function createWorld(random) {
     state.weather = 0;
     state.daySummary = freshDaySummary();
     state.lastDay = null;
+    state.market = createMarket(random);
   }
 
   function growthRate(plot) {
@@ -134,6 +137,7 @@ export function createWorld(random) {
       return EVENT_OVER;
     }
     applyWeather();
+    rollMarketDay(state.market, state.dayIndex);
     // Dawn: weeds sprout on empty plots and creep to neighbours.
     let weeds = 0;
     for (const plot of state.plots) if (plot.weed) weeds += 1;
