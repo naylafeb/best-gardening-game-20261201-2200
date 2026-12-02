@@ -2,9 +2,10 @@
 // (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
 // moves between four screens: title, play, paused and game over.
 //
-// ?seed=N fixes the garden's weeds and bees. ?shot=start|play|end (with &seed=N) stages that
-// scene instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, CROPS, STEP } from './config.js';
+// ?seed=N fixes the garden's weeds, bees and weather. ?shot=start|play|end (with &seed=N)
+// stages that scene instead of running the loop, paints it twice and sets window.__shotReady
+// for a screenshot.
+import { BEST_KEY, CROPS, STEP, WEATHER } from './config.js';
 import { createRandom } from './random.js';
 import {
   createWorld, EVENT_BUY, EVENT_DAY, EVENT_DENIED, EVENT_HARVEST, EVENT_OVER, EVENT_PLANT,
@@ -17,7 +18,7 @@ import { stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
-const SEED_BITS = [32, 64, 128, 256];
+const SEED_BITS = [32, 64, 128, 256, 512, 1024]; // Digit1..Digit6 pick a seed
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
@@ -54,8 +55,21 @@ function playSound(events) {
   else if (events & EVENT_SELL) audio.sell();
   else if (events & EVENT_BUY) audio.plant();
   else if (events & EVENT_DENIED) audio.denied();
-  else if (events & EVENT_DAY) audio.day();
-  else if (events & EVENT_WEED) audio.water();
+  else if (events & EVENT_DAY) {
+    audio.day();
+    if (WEATHER[world.state.weather].rain > 0) audio.rain();
+  } else if (events & EVENT_WEED) audio.water();
+}
+
+/** The day-change announcement: the new day's weather and what yesterday brought in. */
+function dayAnnouncement() {
+  const s = world.state;
+  const weather = WEATHER[s.weather];
+  const last = s.lastDay;
+  const yesterday = last
+    ? ` Yesterday: ${last.harvested} harvested, ${last.earned} coins earned.`
+    : '';
+  return `Day ${s.dayIndex + 1} of 28. ${weather.name} — ${weather.rain > 0 ? 'rain waters the beds' : 'the soil dries out'}.${yesterday}`;
 }
 
 function runShot(name) {
@@ -169,7 +183,7 @@ function runGame() {
     playSound(events);
     if (events & EVENT_OVER) endGame();
     else if (events & EVENT_HARVEST) announce(`Harvested. Basket holds ${world.state.harvest.reduce((a, b) => a + b, 0)} crops.`);
-    else if (events & EVENT_DAY) announce(`Day ${world.state.dayIndex + 1} of 28.`);
+    else if (events & EVENT_DAY) announce(dayAnnouncement());
   }
 
   function frame(now) {
