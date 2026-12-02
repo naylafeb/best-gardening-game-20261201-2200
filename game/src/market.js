@@ -12,6 +12,10 @@ const HISTORY_DAYS = 7;
 const MARKET_DAY_BONUS = 1.5; // sell multiplier on a Market Day
 const DEAL_DISCOUNT = 0.5; // the deal crop's seed price is halved
 
+/** Forecast: tomorrow's guess may drift this far from today's multiplier. */
+const FORECAST_DRIFT = 0.3;
+const FORECAST_CONFIDENT = 0.1; // within this of today, the forecast is confident
+
 /** The Market button in the top bar (drawn and hit-tested here, in one place). */
 const BUTTON = { x: 1060, y: 10, width: 180, height: 44 };
 const PANEL = { x: 140, y: 80, width: 1000, height: 560 };
@@ -27,6 +31,40 @@ function rollMultiplier(random) {
   return LOW + random() * (HIGH - LOW);
 }
 
+/** Guess tomorrow's multiplier for each crop from today's, with a confidence note. */
+export function rollForecast(market) {
+  market.forecast = CROPS.map((crop, i) => {
+    const today = market.prices[i] ? market.prices[i].mult : 1;
+    const drift = (market.random() * 2 - 1) * FORECAST_DRIFT;
+    const mult = Math.min(HIGH, Math.max(LOW, today + drift));
+    const confident = Math.abs(mult - today) <= FORECAST_CONFIDENT;
+    const dir = mult > today + 0.02 ? 'up' : mult < today - 0.02 ? 'down' : 'flat';
+    return { mult, dir, confident };
+  });
+}
+
+/** Write today's market-news line from the forecast's biggest mover. */
+export function rollMarketNews(market) {
+  let best = -1;
+  let bestMove = 0;
+  for (let i = 0; i < CROPS.length; i += 1) {
+    const move = (market.forecast[i] ? market.forecast[i].mult : 1) - (market.prices[i] ? market.prices[i].mult : 1);
+    if (Math.abs(move) > Math.abs(bestMove)) {
+      bestMove = move;
+      best = i;
+    }
+  }
+  if (best < 0) {
+    market.news = 'The market is quiet today — no crop is moving.';
+    return;
+  }
+  const crop = CROPS[best];
+  const mult = market.forecast[best].mult.toFixed(2);
+  market.news = bestMove > 0
+    ? `${crop.name} looks dear tomorrow — forecast ×${mult}.`
+    : `${crop.name} looks soft tomorrow — forecast ×${mult}.`;
+}
+
 export function createMarket(random) {
   const market = {
     random,
@@ -36,6 +74,8 @@ export function createMarket(random) {
     deal: -1, // index into CROPS, or -1 when nothing is on offer
     prices: [], // per crop { buy, sell, mult }
     history: CROPS.map(() => []), // per crop, the last sell multipliers
+    forecast: [], // per crop { mult, dir, confident } for tomorrow
+    news: '', // today's market-news line, rolled each dawn
   };
   rollMarketDay(market, 0);
   return market;
@@ -55,6 +95,8 @@ export function rollMarketDay(market, dayIndex) {
     if (market.history[i].length > HISTORY_DAYS) market.history[i].shift();
     return { buy, sell, mult };
   });
+  rollForecast(market);
+  rollMarketNews(market);
 }
 
 /** Today's buy price for a seed, or -1 for a bad index. */
@@ -217,6 +259,23 @@ function drawRow(ctx, market, state, i) {
   drawButton(ctx, `Sell ${price.sell}`, sellRect(i), state.harvest[i] > 0);
 }
 
+/** One-line market news and tomorrow's forecast, along the panel's foot. */
+function drawForecastStrip(ctx, market) {
+  const arrows = market.forecast.map((f, i) => {
+    const arrow = f.dir === 'up' ? '↑' : f.dir === 'down' ? '↓' : '→';
+    return `${CROPS[i].name} ${arrow}×${f.mult.toFixed(2)}${f.confident ? '' : '?'}`;
+  }).join('   ');
+  ctx.save();
+  ctx.fillStyle = '#7a5a30';
+  ctx.font = '13px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(market.news, PANEL.x + 24, PANEL.y + PANEL.height - 14);
+  ctx.textAlign = 'right';
+  ctx.fillText(arrows, PANEL.x + PANEL.width - 24, PANEL.y + PANEL.height - 14);
+  ctx.restore();
+}
+
 function drawPanel(ctx, market, state) {
   ctx.save();
   ctx.fillStyle = 'rgba(20, 12, 4, 0.45)';
@@ -250,6 +309,7 @@ function drawPanel(ctx, market, state) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('×', PANEL.x + PANEL.width - 34, PANEL.y + 32);
+  drawForecastStrip(ctx, market);
   ctx.restore();
 }
 
