@@ -1,4 +1,4 @@
-// Keyboard and mouse for the garden: WASD/arrows walk, Space works the nearest bed, 1-4 pick
+// Keyboard and mouse for the garden: WASD/arrows walk, Space works the nearest bed, 1-6 pick
 // a seed, Enter ends the day, H sells the harvest, P pauses, M mutes. A click works the bed
 // under the pointer (or a sidebar button). Coordinates arrive in logical 1280x720 space.
 export const ACTION_CONFIRM = 1;
@@ -33,6 +33,8 @@ export function createInput(canvas, toLogical) {
     if (code === 'Digit2') actions |= 64;
     if (code === 'Digit3') actions |= 128;
     if (code === 'Digit4') actions |= 256;
+    if (code === 'Digit5') actions |= 512;
+    if (code === 'Digit6') actions |= 1024;
   }
 
   function onKeyUp(event) {
