@@ -36,6 +36,16 @@ export function createAudio() {
     }
   }
 
+  /** A short patter for a rainy dawn: several quick high sine drops in a row. */
+  function rainPatter() {
+    if (muted) return;
+    const ctx = ensure();
+    if (!ctx || ctx.state === 'suspended') return;
+    for (let i = 0; i < 6; i += 1) {
+      setTimeout(() => blip(1200 + i * 90, 0.05, 'sine', 0.04), i * 55);
+    }
+  }
+
   return {
     unlock() {
       ensure();
@@ -67,6 +77,9 @@ export function createAudio() {
     day() {
       blip(392, 0.14, 'sine', 0.09);
       setTimeout(() => blip(523, 0.18, 'sine', 0.09), 110);
+    },
+    rain() {
+      rainPatter();
     },
   };
 }
