@@ -1,7 +1,7 @@
 // Goldenroot Garden: the market. Every dawn the town re-prices each crop, so the
 // same harvest can be worth a little or a lot; once a season the town holds a
 // Market Day (sell prices jump) and one seed goes on special offer. The panel
-// opens with M or the Market button in the top bar and never opens on its own,
+// opens with B or the Market button in the top bar and never opens on its own,
 // so the staged screenshots stay exactly as they were.
 import { CROPS, DAYS_PER_SEASON } from './config.js';
 
@@ -152,10 +152,10 @@ export function marketClick(market, state, point) {
   return 'toggle';
 }
 
-/** M toggles the market panel; the market never opens on its own. */
+/** B toggles the market panel; the market never opens on its own. */
 export function attachMarketKeys(getMarket) {
   window.addEventListener('keydown', (event) => {
-    if (event.key !== 'm' && event.key !== 'M') return;
+    if (event.key !== 'b' && event.key !== 'B') return;
     const market = getMarket();
     if (market) market.open = !market.open;
   });
